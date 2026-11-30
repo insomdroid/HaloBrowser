@@ -4,7 +4,7 @@ plugins {
 }
 android {
     namespace = "com.insomdroid.halobrowser"
-    compileSdk = 37
+    compileSdk = 36
     defaultConfig {
         applicationId = "com.insomdroid.halobrowser"
         minSdk = 24
