@@ -285,6 +285,17 @@ class FloatingBrowserService : Service() {
 
     private fun activateSession(id: String) {
         val session = sessions.firstOrNull { it.id == id } ?: return
+        val previousId = activeSessionId
+        if (previousId != null && previousId != id) {
+            sessions.firstOrNull { it.id == previousId }?.let { previous ->
+                previous.lifecycle = if (webViews.containsKey(previous.id)) {
+                    BrowserSessionLifecycle.BACKGROUND_WARM
+                } else {
+                    BrowserSessionLifecycle.COLD
+                }
+            }
+        }
+        session.lifecycle = BrowserSessionLifecycle.ACTIVE
         activeSessionId = id
         bubbleViews.forEach { (bubbleId, bubble) ->
             bubble.text = if (bubbleId == id) "●" else "○"
@@ -482,6 +493,7 @@ class FloatingBrowserService : Service() {
     private fun createWebView(session: BrowserSession): WebView =
         WebView(this).apply {
             settings.javaScriptEnabled = true
+            settings.javaScriptCanOpenWindowsAutomatically = false
             settings.domStorageEnabled = true
             settings.loadsImagesAutomatically = true
             settings.useWideViewPort = true
@@ -490,13 +502,25 @@ class FloatingBrowserService : Service() {
             settings.builtInZoomControls = true
             settings.displayZoomControls = false
             settings.allowFileAccess = false
+            settings.allowFileAccessFromFileURLs = false
+            settings.allowUniversalAccessFromFileURLs = false
             settings.allowContentAccess = true
+            settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                     val uri = request?.url ?: return true
                     return uri.scheme != "https" && uri.scheme != "http"
                 }
+                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    if (url != null) {
+                        session.url = url
+                        if (activeSessionId == session.id) addressInput?.setText(url)
+                        persistSessions()
+                    }
+                }
+
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     if (url != null) {
@@ -540,14 +564,25 @@ class FloatingBrowserService : Service() {
     }
 
     private fun closeSession(id: String) {
-        webViews.remove(id)?.let { webView ->
+        val closingSession = sessions.firstOrNull { it.id == id }
+        closingSession?.lifecycle = BrowserSessionLifecycle.CLOSED
+
+        // Detach an active WebView before destroying it. A WebView must not be
+        // destroyed while it is still attached to the overlay's view hierarchy.
+        webViews[id]?.let { webView ->
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.stopLoading()
-            webView.loadUrl("about:blank")
             webView.removeAllViews()
             webView.destroy()
         }
+        webViews.remove(id)
+
         bubbleViews.remove(id)?.let { overlays.remove(it) }
         bubbleParams.remove(id)
+        getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
+            .remove("${id}_x")
+            .remove("${id}_y")
+            .apply()
         sessions.removeAll { it.id == id }
         if (activeSessionId == id) {
             activeSessionId = null
@@ -573,18 +608,31 @@ class FloatingBrowserService : Service() {
 
     private fun restoreSessions() {
         val raw = getSharedPreferences(PREFS, MODE_PRIVATE).getString("sessions", null) ?: return
+        val restored = mutableListOf<BrowserSession>()
         try {
             val array = JSONArray(raw)
             for (index in 0 until array.length()) {
-                val item = array.getJSONObject(index)
-                sessions.add(BrowserSession(
-                    id = item.getString("id"),
-                    url = item.getString("url"),
-                    title = item.optString("title", "New tab")
-                ))
+                val item = array.optJSONObject(index) ?: continue
+                val id = item.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val storedUrl = item.optString("url").takeIf { it.isNotBlank() } ?: continue
+                val safeUrl = normalizeUrl(storedUrl)
+                val scheme = android.net.Uri.parse(safeUrl).scheme
+                if (scheme != "https" && scheme != "http") continue
+                restored.add(
+                    BrowserSession(
+                        id = id,
+                        url = safeUrl,
+                        title = item.optString("title", "New tab")
+                    )
+                )
             }
         } catch (_: Exception) {
-            sessions.clear()
+            restored.clear()
+        }
+        sessions.clear()
+        sessions.addAll(restored)
+        if (restored.isEmpty()) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("sessions").apply()
         }
     }
 
@@ -593,11 +641,15 @@ class FloatingBrowserService : Service() {
 
     override fun onDestroy() {
         webViews.values.forEach { webView ->
+            (webView.parent as? android.view.ViewGroup)?.removeView(webView)
             webView.stopLoading()
             webView.removeAllViews()
             webView.destroy()
         }
         webViews.clear()
+        sessions.forEach { session ->
+            session.lifecycle = BrowserSessionLifecycle.COLD
+        }
         bubbleViews.clear()
         bubbleParams.clear()
         overlays.removeAll()
