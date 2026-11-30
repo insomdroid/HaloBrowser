@@ -1,38 +1,73 @@
 # HaloBrowser
 
-HaloBrowser is an ad-free Android floating browser built around draggable browser bubbles and independent browser sessions.
+HaloBrowser is an ad-free Android floating browser built around draggable browser bubbles and independent browser sessions. Multiple sessions can remain available while one browser panel is visible at a time.
 
-## Project status
+## Product specification
 
-The repository starts with the first implementation milestone:
+**The source of truth is [Floating Browser Specification 1.0](SPECIFICATION.md).** Read it before implementing features or changing architecture, dependencies, permissions, or build configuration.
 
-- Android application shell using Kotlin and Jetpack Compose.
-- Overlay permission and foreground-service entry flow.
-- Floating browser service and WebView panel.
-- Multiple independent browser sessions with one visible panel.
-- GitHub Actions debug APK build.
+The specification defines the agreed product behavior, security/privacy constraints, architecture boundaries, implementation milestones, and acceptance criteria. Keep this README and the implementation aligned with it.
 
-This is an early implementation. Incognito profile isolation, Room persistence, downloads, bookmarks, history manager, and production hardening are not yet complete.
+## Current implementation status
 
-## Build
+The repository currently contains an early foundation:
 
-The project uses Gradle from GitHub Actions and Android SDK API 37. Run:
+- Kotlin Android app shell with a Jetpack Compose entry screen.
+- Overlay permission flow and foreground floating-browser service.
+- Basic floating bubble strip and one visible WebView panel.
+- Basic address/search, back, forward, reload, and session switching.
+- Basic session metadata persistence using SharedPreferences.
+- GitHub Actions debug APK workflow.
+
+This is not yet a complete Floating Browser 1.0 implementation. In particular, isolated incognito profiles, Room/DataStore persistence, Browser Manager, bookmarks/history/downloads, file upload, robust bubble resize/snap, renderer recovery, and production hardening remain incomplete.
+
+## Build guide
+
+Build and validate through GitHub Actions on the `main` branch. The workflow is `.github/workflows/android.yml`.
+
+Current build baseline (must remain compatible with the installed SDK packages in CI):
+
+- JDK 17
+- Gradle 9.6.0
+- Android Gradle Plugin 9.5.0
+- Kotlin Compose plugin 2.4.21
+- compileSdk 36
+- targetSdk 36
+- minSdk 24
+- Android SDK packages: `platforms;android-36` and `build-tools;36.0.0`
+- Compose BOM 2026.04.01
+- AndroidX Activity Compose 1.13.0
+- AndroidX Core KTX 1.18.0
+
+Run the same debug task locally in a compatible Android SDK environment:
 
 ```bash
-gradle assembleDebug
+gradle --no-daemon assembleDebug
 ```
 
-The debug APK is generated at `app/build/outputs/apk/debug/app-debug.apk`.
+Expected APK:
 
-## Platform
+```
+app/build/outputs/apk/debug/app-debug.apk
+```
 
-- Minimum Android: 7.0 (API 24)
-- Compile SDK: 37
-- Target SDK: 36
+### Build rules
 
-## Permissions
+1. Do not change SDK/plugin/dependency versions based on guesswork. Verify that the exact artifact/version exists and is compatible with compileSdk 36 before committing.
+2. Keep Kotlin, Android Gradle Plugin, Gradle, JDK, Compose compiler/plugin, Compose BOM, and AndroidX versions mutually compatible.
+3. Keep the GitHub Actions SDK package list synchronized with `compileSdk` and build-tools versions.
+4. Run the full debug build after each source/configuration change; do not treat dependency resolution or resource processing alone as a successful build.
+5. A build is successful only when `assembleDebug` completes and the APK upload-artifact step succeeds for the current `main` commit.
+6. Fix the actual first failing task from the Actions log. Do not mask errors with `continue-on-error`, skipped tasks, or weakened checks.
+7. Keep the repository buildable at every milestone. Add tests for behavior as the relevant feature is introduced.
+8. Do not claim a feature is implemented solely because a build passes; use the acceptance criteria in [SPECIFICATION.md](SPECIFICATION.md).
 
-The floating browser requires the user to grant the Android "Display over other apps" permission. The service uses the Android special-use foreground-service type for its user-visible floating browser session. Distribution eligibility and store policy must be reviewed before a Play Store release.
+## Platform and permissions
+
+- Minimum Android: 7.0 (API 24).
+- Target/compile SDK: 36 (Android 16).
+- Floating browser use requires the user to grant Android's "Display over other apps" permission.
+- The foreground service is declared as `specialUse`; review platform requirements and distribution eligibility before release.
 
 ## Package
 
