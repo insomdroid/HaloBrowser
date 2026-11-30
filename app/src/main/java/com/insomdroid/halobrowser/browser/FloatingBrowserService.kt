@@ -309,10 +309,19 @@ class FloatingBrowserService : Service() {
             setBackgroundColor(Color.rgb(22, 22, 22))
             elevation = dp(12).toFloat()
         }
+        val dragHeader = TextView(this).apply {
+            text = "HALOBROWSER  •  DRAG TO MOVE"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setBackgroundColor(Color.rgb(32, 32, 32))
+            setPadding(dp(8), 0, dp(8), 0)
+            setOnTouchListener(createPanelDragListener())
+        }
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(6), dp(4), dp(6), dp(4))
         }
         val address = EditText(this).apply {
             hint = "Search or enter URL"
@@ -354,12 +363,29 @@ class FloatingBrowserService : Service() {
         toolbar.addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
         val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         val container = FrameLayout(this)
-        panel.addView(toolbar)
+        val resizeHandle = TextView(this).apply {
+            text = "━━━━"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setBackgroundColor(Color.rgb(32, 32, 32))
+            contentDescription = "Resize browser panel"
+            setOnTouchListener(createPanelResizeListener())
+        }
+        panel.addView(dragHeader, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
+        ))
+        panel.addView(toolbar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
+        ))
         panel.addView(progress, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(3)
         ))
         panel.addView(container, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(420)
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+        ))
+        panel.addView(resizeHandle, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(24)
         ))
         browserPanel = panel
         webContainer = container
@@ -371,18 +397,86 @@ class FloatingBrowserService : Service() {
     private fun attachPanelWindow() {
         val panel = browserPanel ?: return
         if (overlays.isAttached(panel)) return
+        val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val initialWidth = minOf(dp(420), max(dp(280), screenWidth - dp(16)))
+        val initialHeight = minOf(dp(520), max(dp(320), screenHeight - dp(120)))
         val params = WindowManager.LayoutParams(
-            minOf(dp(420), resources.displayMetrics.widthPixels - dp(16)),
-            dp(500), overlayType(),
+            initialWidth,
+            initialHeight,
+            overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-            y = dp(72)
+            gravity = Gravity.TOP or Gravity.START
+            x = max(dp(8), (screenWidth - initialWidth) / 2)
+            y = max(dp(32), screenHeight - initialHeight - dp(72))
         }
         panelParams = params
         overlays.add(panel, params)
+    }
+
+    private fun createPanelDragListener(): View.OnTouchListener {
+        var startRawX = 0f
+        var startRawY = 0f
+        var startX = 0
+        var startY = 0
+        return View.OnTouchListener { _, event ->
+            val params = panelParams ?: return@OnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val maxX = max(0, resources.displayMetrics.widthPixels - params.width)
+                    val maxY = max(0, resources.displayMetrics.heightPixels - params.height)
+                    params.x = (startX + event.rawX - startRawX).toInt().coerceIn(0, maxX)
+                    params.y = (startY + event.rawY - startRawY).toInt().coerceIn(0, maxY)
+                    browserPanel?.let { overlays.update(it, params) }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
+    }
+
+    private fun createPanelResizeListener(): View.OnTouchListener {
+        var startRawX = 0f
+        var startRawY = 0f
+        var startWidth = 0
+        var startHeight = 0
+        return View.OnTouchListener { _, event ->
+            val params = panelParams ?: return@OnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startRawX = event.rawX
+                    startRawY = event.rawY
+                    startWidth = params.width
+                    startHeight = params.height
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val screenWidth = resources.displayMetrics.widthPixels
+                    val screenHeight = resources.displayMetrics.heightPixels
+                    val minWidth = minOf(dp(280), screenWidth)
+                    val minHeight = minOf(dp(320), screenHeight)
+                    params.width = (startWidth + event.rawX - startRawX).toInt()
+                        .coerceIn(minWidth, max(minWidth, screenWidth - dp(8)))
+                    params.height = (startHeight + startRawY - event.rawY).toInt()
+                        .coerceIn(minHeight, max(minHeight, screenHeight - dp(32)))
+                    browserPanel?.let { overlays.update(it, params) }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
+        }
     }
 
     private fun createWebView(session: BrowserSession): WebView =
