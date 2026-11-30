@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
@@ -170,12 +171,18 @@ class FloatingBrowserService : Service() {
     }
 
     private fun createBubbleTouchListener(sessionId: String): View.OnTouchListener {
+        val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onLongPress(event: MotionEvent) {
+                closeSession(sessionId)
+            }
+        })
         var downRawX = 0f
         var downRawY = 0f
         var startX = 0
         var startY = 0
         var moved = false
         return View.OnTouchListener { view, event ->
+            gestureDetector.onTouchEvent(event)
             val params = bubbleParams[sessionId] ?: return@OnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
