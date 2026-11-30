@@ -22,7 +22,6 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -30,6 +29,8 @@ import androidx.core.app.NotificationCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.max
 
 class FloatingBrowserService : Service() {
     companion object {
@@ -39,32 +40,32 @@ class FloatingBrowserService : Service() {
         private const val CHANNEL_ID = "halobrowser_floating"
         private const val NOTIFICATION_ID = 1001
         private const val PREFS = "halo_sessions"
+        private const val BUBBLE_PREFS = "halo_bubble_positions"
     }
 
     private lateinit var windowManager: WindowManager
+    private lateinit var overlays: OverlayController
     private val sessions = mutableListOf<BrowserSession>()
     private val webViews = mutableMapOf<String, WebView>()
+    private val bubbleViews = linkedMapOf<String, TextView>()
+    private val bubbleParams = mutableMapOf<String, WindowManager.LayoutParams>()
     private var activeSessionId: String? = null
-    private var overlayRoot: LinearLayout? = null
-    private var bubbleStrip: LinearLayout? = null
     private var browserPanel: LinearLayout? = null
+    private var webContainer: FrameLayout? = null
     private var addressInput: EditText? = null
     private var progressBar: ProgressBar? = null
-    private var overlayParams: WindowManager.LayoutParams? = null
-    private var expanded = false
-    private var dragDownX = 0f
-    private var dragDownY = 0f
-    private var dragStartX = 0
-    private var dragStartY = 0
+    private var panelParams: WindowManager.LayoutParams? = null
+    private var panelExpanded = false
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        overlays = OverlayController(windowManager)
         createNotificationChannel()
         startAsForeground()
         restoreSessions()
-        showOverlay()
-        refreshBubbles()
+        sessions.forEachIndexed { index, session -> createBubble(session, index) }
+        createAddBubble()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -74,7 +75,6 @@ class FloatingBrowserService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                if (overlayRoot == null) showOverlay()
                 createSession(intent.getStringExtra(EXTRA_URL) ?: "https://www.google.com")
             }
             ACTION_STOP -> {
@@ -119,32 +119,188 @@ class FloatingBrowserService : Service() {
         }
     }
 
-    private fun showOverlay() {
-        if (!Settings.canDrawOverlays(this) || overlayRoot != null) return
+    private fun overlayType(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        } else {
+            @Suppress("DEPRECATION")
+            WindowManager.LayoutParams.TYPE_PHONE
+        }
 
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.TRANSPARENT)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+    private fun createSession(rawUrl: String) {
+        val session = BrowserSession(
+            id = UUID.randomUUID().toString(),
+            url = normalizeUrl(rawUrl)
+        )
+        sessions.add(session)
+        persistSessions()
+        createBubble(session, sessions.lastIndex)
+        activateSession(session.id)
+    }
+
+    private fun createBubble(session: BrowserSession, index: Int) {
+        if (bubbleViews.containsKey(session.id)) return
+        val bubble = TextView(this).apply {
+            text = if (session.id == activeSessionId) "●" else "○"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(38, 38, 38))
+            elevation = dp(8).toFloat()
+            contentDescription = "Browser session ${index + 1}"
         }
-        val stripScroll = HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setBackgroundColor(Color.rgb(25, 25, 25))
+        val saved = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE)
+        val screenWidth = resources.displayMetrics.widthPixels
+        val defaultX = max(dp(8), screenWidth - dp(64) - (index % 4) * dp(58))
+        val params = WindowManager.LayoutParams(
+            dp(52), dp(52), overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = saved.getInt("${session.id}_x", defaultX)
+            y = saved.getInt("${session.id}_y", dp(120) + (index / 4) * dp(60))
         }
-        val strip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(6), dp(4))
+        bubble.setOnTouchListener(createBubbleTouchListener(session.id))
+        bubble.setOnClickListener { activateSession(session.id) }
+        overlays.add(bubble, params)
+        bubbleViews[session.id] = bubble
+        bubbleParams[session.id] = params
+    }
+
+    private fun createBubbleTouchListener(sessionId: String): View.OnTouchListener {
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
+        return View.OnTouchListener { view, event ->
+            val params = bubbleParams[sessionId] ?: return@OnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = params.x
+                    startY = params.y
+                    moved = false
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
+                    if (moved) {
+                        params.x = (startX + dx).toInt().coerceIn(
+                            0, max(0, resources.displayMetrics.widthPixels - view.width)
+                        )
+                        params.y = (startY + dy).toInt().coerceIn(
+                            0, max(0, resources.displayMetrics.heightPixels - view.height)
+                        )
+                        overlays.update(view, params)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (moved) {
+                        val screenWidth = resources.displayMetrics.widthPixels
+                        params.x = if (params.x + view.width / 2 < screenWidth / 2) {
+                            dp(8)
+                        } else {
+                            max(dp(8), screenWidth - view.width - dp(8))
+                        }
+                        params.y = params.y.coerceIn(
+                            dp(8), max(dp(8), resources.displayMetrics.heightPixels - view.height - dp(8))
+                        )
+                        overlays.update(view, params)
+                        getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
+                            .putInt("${sessionId}_x", params.x)
+                            .putInt("${sessionId}_y", params.y)
+                            .apply()
+                    } else {
+                        view.performClick()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
+                else -> false
+            }
         }
-        stripScroll.addView(strip)
-        root.addView(stripScroll, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
+    }
+
+    private fun createAddBubble() {
+        val add = TextView(this).apply {
+            text = "+"
+            textSize = 26f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(70, 70, 70))
+            contentDescription = "Create browser session"
+            setOnClickListener { createSession("https://www.google.com") }
+        }
+        val params = WindowManager.LayoutParams(
+            dp(52), dp(52), overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = max(dp(8), resources.displayMetrics.widthPixels - dp(64))
+            y = dp(190)
+        }
+        overlays.add(add, params)
+        add.tag = params
+        add.setOnTouchListener { view, event ->
+            val lp = view.tag as? WindowManager.LayoutParams ?: return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    view.setTag(android.R.id.custom, floatArrayOf(event.rawX, event.rawY, lp.x.toFloat(), lp.y.toFloat()))
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val start = view.getTag(android.R.id.custom) as? FloatArray ?: return@setOnTouchListener false
+                    lp.x = (start[2] + event.rawX - start[0]).toInt().coerceIn(0, max(0, resources.displayMetrics.widthPixels - view.width))
+                    lp.y = (start[3] + event.rawY - start[1]).toInt().coerceIn(0, max(0, resources.displayMetrics.heightPixels - view.height))
+                    overlays.update(view, lp)
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val start = view.getTag(android.R.id.custom) as? FloatArray
+                    if (start != null && abs(event.rawX - start[0]) < dp(5) && abs(event.rawY - start[1]) < dp(5)) {
+                        view.performClick()
+                    }
+                    true
+                }
+                else -> true
+            }
+        }
+    }
+
+    private fun activateSession(id: String) {
+        val session = sessions.firstOrNull { it.id == id } ?: return
+        activeSessionId = id
+        bubbleViews.forEach { (bubbleId, bubble) ->
+            bubble.text = if (bubbleId == id) "●" else "○"
+        }
+        val panel = browserPanel ?: createBrowserPanel()
+        val container = webContainer ?: return
+        container.removeAllViews()
+        val webView = webViews.getOrPut(id) { createWebView(session) }
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        container.addView(webView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
         ))
+        addressInput?.setText(session.url)
+        panelExpanded = true
+        panel.visibility = View.VISIBLE
+        attachPanelWindow()
+    }
 
+    private fun createBrowserPanel(): LinearLayout {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(22, 22, 22))
-            visibility = View.GONE
+            elevation = dp(12).toFloat()
         }
         val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -180,7 +336,8 @@ class FloatingBrowserService : Service() {
         }
         val close = Button(this).apply {
             text = "×"
-            setOnClickListener { collapsePanel() }
+            contentDescription = "Close browser panel"
+            setOnClickListener { hidePanel() }
         }
         toolbar.addView(back, LinearLayout.LayoutParams(dp(36), dp(48)))
         toolbar.addView(forward, LinearLayout.LayoutParams(dp(36), dp(48)))
@@ -188,117 +345,74 @@ class FloatingBrowserService : Service() {
         toolbar.addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
         toolbar.addView(go, LinearLayout.LayoutParams(dp(64), dp(48)))
         toolbar.addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
-
-        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-        }
-        val webContainer = FrameLayout(this)
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val container = FrameLayout(this)
         panel.addView(toolbar)
         panel.addView(progress, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(3)
         ))
-        panel.addView(webContainer, LinearLayout.LayoutParams(
+        panel.addView(container, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(420)
         ))
-        root.addView(panel)
+        browserPanel = panel
+        webContainer = container
+        addressInput = address
+        progressBar = progress
+        return panel
+    }
 
+    private fun attachPanelWindow() {
+        val panel = browserPanel ?: return
+        if (overlays.isAttached(panel)) return
         val params = WindowManager.LayoutParams(
-            dp(360),
-            dp(72),
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-            else WindowManager.LayoutParams.TYPE_PHONE,
+            minOf(dp(420), resources.displayMetrics.widthPixels - dp(16)),
+            dp(500), overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.END
-            x = dp(8)
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
             y = dp(72)
         }
-        windowManager.addView(root, params)
-        overlayRoot = root
-        bubbleStrip = strip
-        browserPanel = panel
-        addressInput = address
-        progressBar = progress
-        overlayParams = params
-        root.tag = webContainer
-        refreshBubbles()
+        panelParams = params
+        overlays.add(panel, params)
     }
 
-    private fun createSession(rawUrl: String) {
-        val session = BrowserSession(
-            id = UUID.randomUUID().toString(),
-            url = normalizeUrl(rawUrl)
-        )
-        sessions.add(session)
-        persistSessions()
-        refreshBubbles()
-        activateSession(session.id)
-    }
-
-    private fun activateSession(id: String) {
-        val session = sessions.firstOrNull { it.id == id } ?: return
-        activeSessionId = id
-        val container = overlayRoot?.tag as? FrameLayout ?: return
-        container.removeAllViews()
-
-        val webView = webViews.getOrPut(id) {
-            WebView(this).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.databaseEnabled = true
-                settings.loadsImagesAutomatically = true
-                settings.useWideViewPort = true
-                settings.loadWithOverviewMode = true
-                settings.setSupportZoom(true)
-                settings.builtInZoomControls = true
-                settings.displayZoomControls = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = true
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    settings.safeBrowsingEnabled = true
+    private fun createWebView(session: BrowserSession): WebView =
+        WebView(this).apply {
+            settings.javaScriptEnabled = true
+            settings.domStorageEnabled = true
+            settings.loadsImagesAutomatically = true
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.allowFileAccess = false
+            settings.allowContentAccess = true
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) settings.safeBrowsingEnabled = true
+            webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                    val uri = request?.url ?: return true
+                    return uri.scheme != "https" && uri.scheme != "http"
                 }
-                webViewClient = object : WebViewClient() {
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView?,
-                        request: WebResourceRequest?
-                    ): Boolean {
-                        val uri = request?.url ?: return true
-                        return uri.scheme != "https" && uri.scheme != "http"
-                    }
-
-                    override fun onPageFinished(view: WebView?, url: String?) {
-                        super.onPageFinished(view, url)
-                        if (url != null) {
-                            session.url = url
-                            session.title = view?.title ?: session.title
-                            if (activeSessionId == id) addressInput?.setText(url)
-                            persistSessions()
-                            refreshBubbles()
-                        }
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    if (url != null) {
+                        session.url = url
+                        session.title = view?.title ?: session.title
+                        if (activeSessionId == session.id) addressInput?.setText(url)
+                        persistSessions()
                     }
                 }
-                webChromeClient = object : WebChromeClient() {
-                    override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                        if (activeSessionId == id) progressBar?.progress = newProgress
-                    }
-                }
-                loadUrl(session.url)
             }
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    if (activeSessionId == session.id) progressBar?.progress = newProgress
+                }
+            }
+            loadUrl(session.url)
         }
-
-        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
-        container.addView(webView, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
-        ))
-        addressInput?.setText(session.url)
-        expanded = true
-        browserPanel?.visibility = View.VISIBLE
-        updateOverlaySize()
-        refreshBubbles()
-    }
 
     private fun loadAddress() {
         val value = addressInput?.text?.toString()?.trim().orEmpty()
@@ -314,70 +428,14 @@ class FloatingBrowserService : Service() {
 
     private fun normalizeUrl(value: String): String {
         if (value.startsWith("https://") || value.startsWith("http://")) return value
-        return if (value.contains(".") && !value.contains(" ")) {
-            "https://$value"
-        } else {
-            "https://www.google.com/search?q=" + android.net.Uri.encode(value)
-        }
+        return if (value.contains(".") && !value.contains(" ")) "https://$value"
+        else "https://www.google.com/search?q=" + android.net.Uri.encode(value)
     }
 
-    private fun refreshBubbles() {
-        val strip = bubbleStrip ?: return
-        strip.removeAllViews()
-        val dragHandle = TextView(this).apply {
-            text = "⠿"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(55, 55, 55))
-            setOnTouchListener { _, event ->
-                val params = overlayParams ?: return@setOnTouchListener false
-                when (event.action) {
-                    MotionEvent.ACTION_DOWN -> {
-                        dragDownX = event.rawX
-                        dragDownY = event.rawY
-                        dragStartX = params.x
-                        dragStartY = params.y
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        params.x = (dragStartX - (event.rawX - dragDownX)).toInt()
-                        params.y = (dragStartY - (event.rawY - dragDownY)).toInt()
-                        overlayRoot?.let { windowManager.updateViewLayout(it, params) }
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
-                    else -> false
-                }
-            }
-        }
-        strip.addView(dragHandle, LinearLayout.LayoutParams(dp(42), dp(48)).apply {
-            marginEnd = dp(6)
-        })
-        sessions.forEachIndexed { index, session ->
-            val bubble = TextView(this).apply {
-                text = if (session.id == activeSessionId) "● ${index + 1}" else "○ ${index + 1}"
-                textSize = 14f
-                setTextColor(Color.WHITE)
-                gravity = Gravity.CENTER
-                setPadding(dp(12), dp(8), dp(12), dp(8))
-                setBackgroundColor(if (session.id == activeSessionId) Color.DKGRAY else Color.GRAY)
-                setOnClickListener { activateSession(session.id) }
-                setOnLongClickListener {
-                    closeSession(session.id)
-                    true
-                }
-            }
-            strip.addView(bubble, LinearLayout.LayoutParams(dp(54), dp(48)).apply {
-                marginEnd = dp(6)
-            })
-        }
-        val add = Button(this).apply {
-            text = "+"
-            contentDescription = "New browser session"
-            setOnClickListener { createSession("https://www.google.com") }
-        }
-        strip.addView(add, LinearLayout.LayoutParams(dp(52), dp(48)))
+    private fun hidePanel() {
+        val panel = browserPanel ?: return
+        panelExpanded = false
+        overlays.remove(panel)
     }
 
     private fun closeSession(id: String) {
@@ -387,31 +445,16 @@ class FloatingBrowserService : Service() {
             webView.removeAllViews()
             webView.destroy()
         }
+        bubbleViews.remove(id)?.let { overlays.remove(it) }
+        bubbleParams.remove(id)
         sessions.removeAll { it.id == id }
         if (activeSessionId == id) {
             activeSessionId = null
-            if (sessions.isNotEmpty()) activateSession(sessions.first().id) else collapsePanel()
+            webContainer?.removeAllViews()
+            if (sessions.isNotEmpty()) activateSession(sessions.first().id) else hidePanel()
         }
         persistSessions()
-        refreshBubbles()
         if (sessions.isEmpty()) stopSelf()
-    }
-
-    private fun collapsePanel() {
-        expanded = false
-        browserPanel?.visibility = View.GONE
-        updateOverlaySize()
-    }
-
-    private fun updateOverlaySize() {
-        val params = overlayParams ?: return
-        params.height = if (expanded) dp(580) else dp(72)
-        overlayRoot?.let {
-            try {
-                windowManager.updateViewLayout(it, params)
-            } catch (_: IllegalArgumentException) {
-            }
-        }
     }
 
     private fun persistSessions() {
@@ -454,13 +497,9 @@ class FloatingBrowserService : Service() {
             webView.destroy()
         }
         webViews.clear()
-        overlayRoot?.let {
-            try {
-                windowManager.removeView(it)
-            } catch (_: IllegalArgumentException) {
-            }
-        }
-        overlayRoot = null
+        bubbleViews.clear()
+        bubbleParams.clear()
+        overlays.removeAll()
         super.onDestroy()
     }
 }
