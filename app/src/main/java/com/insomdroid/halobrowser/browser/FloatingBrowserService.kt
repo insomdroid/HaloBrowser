@@ -153,7 +153,7 @@ class FloatingBrowserService : Service() {
         }
         val address = EditText(this).apply {
             hint = "Search or enter URL"
-            singleLine = true
+            setSingleLine(true)
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
             setBackgroundColor(Color.rgb(48, 48, 48))
