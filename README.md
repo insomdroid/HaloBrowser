@@ -23,7 +23,7 @@ This is not yet a complete Floating Browser 1.0 implementation. In particular, i
 
 ## Build guide
 
-Build and validate through GitHub Actions on the `main` branch. The workflow is `.github/workflows/android.yml`.
+Build and validate through GitHub Actions on the `main` branch. The build workflow is `.github/workflows/android.yml`. A separate scheduled watcher in `.github/workflows/build-watch.yml` checks the latest `main` build every 10 minutes and fails its own run if the current commit's build failed or its APK artifact is missing. The watcher reports status; it does not modify source code or repair a failed build.
 
 Current build baseline (must remain compatible with the installed SDK packages in CI):
 
