@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
@@ -51,6 +52,10 @@ class FloatingBrowserService : Service() {
     private var progressBar: ProgressBar? = null
     private var overlayParams: WindowManager.LayoutParams? = null
     private var expanded = false
+    private var dragDownX = 0f
+    private var dragDownY = 0f
+    private var dragStartX = 0
+    private var dragStartY = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -157,6 +162,18 @@ class FloatingBrowserService : Service() {
                 true
             }
         }
+        val back = Button(this).apply {
+            text = "‹"
+            setOnClickListener { webViews[activeSessionId]?.let { if (it.canGoBack()) it.goBack() } }
+        }
+        val forward = Button(this).apply {
+            text = "›"
+            setOnClickListener { webViews[activeSessionId]?.let { if (it.canGoForward()) it.goForward() } }
+        }
+        val reload = Button(this).apply {
+            text = "↻"
+            setOnClickListener { webViews[activeSessionId]?.reload() }
+        }
         val go = Button(this).apply {
             text = "GO"
             setOnClickListener { loadAddress() }
@@ -165,6 +182,9 @@ class FloatingBrowserService : Service() {
             text = "×"
             setOnClickListener { collapsePanel() }
         }
+        toolbar.addView(back, LinearLayout.LayoutParams(dp(36), dp(48)))
+        toolbar.addView(forward, LinearLayout.LayoutParams(dp(36), dp(48)))
+        toolbar.addView(reload, LinearLayout.LayoutParams(dp(36), dp(48)))
         toolbar.addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
         toolbar.addView(go, LinearLayout.LayoutParams(dp(64), dp(48)))
         toolbar.addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
@@ -183,7 +203,7 @@ class FloatingBrowserService : Service() {
         root.addView(panel)
 
         val params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.MATCH_PARENT,
+            dp(360),
             dp(72),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -192,7 +212,8 @@ class FloatingBrowserService : Service() {
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            gravity = Gravity.BOTTOM or Gravity.END
+            x = dp(8)
             y = dp(72)
         }
         windowManager.addView(root, params)
@@ -303,6 +324,36 @@ class FloatingBrowserService : Service() {
     private fun refreshBubbles() {
         val strip = bubbleStrip ?: return
         strip.removeAllViews()
+        val dragHandle = TextView(this).apply {
+            text = "⠿"
+            textSize = 20f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(55, 55, 55))
+            setOnTouchListener { _, event ->
+                val params = overlayParams ?: return@setOnTouchListener false
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN -> {
+                        dragDownX = event.rawX
+                        dragDownY = event.rawY
+                        dragStartX = params.x
+                        dragStartY = params.y
+                        true
+                    }
+                    MotionEvent.ACTION_MOVE -> {
+                        params.x = (dragStartX - (event.rawX - dragDownX)).toInt()
+                        params.y = (dragStartY - (event.rawY - dragDownY)).toInt()
+                        overlayRoot?.let { windowManager.updateViewLayout(it, params) }
+                        true
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> true
+                    else -> false
+                }
+            }
+        }
+        strip.addView(dragHandle, LinearLayout.LayoutParams(dp(42), dp(48)).apply {
+            marginEnd = dp(6)
+        })
         sessions.forEachIndexed { index, session ->
             val bubble = TextView(this).apply {
                 text = if (session.id == activeSessionId) "● ${index + 1}" else "○ ${index + 1}"
@@ -354,7 +405,7 @@ class FloatingBrowserService : Service() {
 
     private fun updateOverlaySize() {
         val params = overlayParams ?: return
-        params.height = if (expanded) dp(520) else dp(72)
+        params.height = if (expanded) dp(580) else dp(72)
         overlayRoot?.let {
             try {
                 windowManager.updateViewLayout(it, params)
