@@ -236,12 +236,7 @@ class FloatingBrowserService : Service() {
             this.height = bubbleSize
         }
         sessions.forEachIndexed { index, session ->
-            val bubble = TextView(this).apply {
-                text = session.title.takeIf { it.isNotBlank() && it != "New tab" }
-                    ?.firstOrNull()?.uppercaseChar()?.toString() ?: "▦"
-                textSize = 25f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
+            val bubble = FrameLayout(this).apply {
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
                     setColor(if (session.id == activeSessionId) Color.rgb(33, 150, 243) else Color.rgb(3, 169, 244))
@@ -249,6 +244,34 @@ class FloatingBrowserService : Service() {
                 }
                 elevation = dp(6).toFloat()
                 contentDescription = "Browser bubble ${index + 1}"
+                val siteIcon = sessionIcons[session.id]
+                if (siteIcon != null) {
+                    addView(
+                        ImageView(this@FloatingBrowserService).apply {
+                            setImageBitmap(siteIcon)
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            setPadding(dp(13), dp(13), dp(13), dp(13))
+                        },
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                } else {
+                    addView(
+                        TextView(this@FloatingBrowserService).apply {
+                            text = session.title.takeIf { it.isNotBlank() && it != "New tab" }
+                                ?.firstOrNull()?.uppercaseChar()?.toString() ?: "▦"
+                            textSize = 25f
+                            gravity = Gravity.CENTER
+                            setTextColor(Color.WHITE)
+                        },
+                        FrameLayout.LayoutParams(
+                            FrameLayout.LayoutParams.MATCH_PARENT,
+                            FrameLayout.LayoutParams.MATCH_PARENT
+                        )
+                    )
+                }
                 setOnTouchListener(createBubbleGroupDragListener(session.id))
             }
             val left = if (bubbleGroupExpanded) index * (bubbleSize - overlap) else (count - index - 1) * dp(10)
