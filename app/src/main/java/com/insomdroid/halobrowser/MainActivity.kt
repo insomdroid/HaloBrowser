@@ -7,11 +7,24 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.insomdroid.halobrowser.browser.BrowserManagerScreen
 import com.insomdroid.halobrowser.browser.FloatingBrowserService
@@ -80,7 +93,7 @@ class MainActivity : ComponentActivity() {
                         },
                         onCloseTab = { id ->
                             sendServiceAction(FloatingBrowserService.ACTION_CLOSE_SESSION, id)
-                            refreshManagerTabs()
+                            managerTabs = managerTabs.filterNot { it.id == id }
                         }
                     )
                 } else {
@@ -128,5 +141,53 @@ class MainActivity : ComponentActivity() {
             startService(intent)
         }
         finish()
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun HomeScreen(
+    overlayGranted: Boolean,
+    onGrantOverlay: () -> Unit,
+    onStartBrowser: () -> Unit,
+    onOpenManager: () -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
+            Text("HALO", style = MaterialTheme.typography.displayMedium)
+            Text("Floating Browser", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(12.dp))
+            Text("Open lightweight browser sessions in floating bubbles above other apps.")
+            Spacer(Modifier.height(28.dp))
+            if (!overlayGranted) {
+                Text("Allow Display over other apps to use floating bubbles.")
+                Spacer(Modifier.height(12.dp))
+                Button(
+                    onClick = onGrantOverlay,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Grant overlay permission")
+                }
+            } else {
+                Button(
+                    onClick = onStartBrowser,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Start floating browser")
+                }
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(
+                    onClick = onOpenManager,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Browser Manager")
+                }
+            }
+        }
     }
 }
