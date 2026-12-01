@@ -228,12 +228,12 @@ class FloatingBrowserService : Service() {
         val bubbleSize = dp(72)
         val overlap = dp(26)
         val count = sessions.size
-        val bubbleRowWidth = if (bubbleGroupExpanded && count > 0) {
-            bubbleSize + (count - 1) * (bubbleSize - overlap)
-        } else bubbleSize
+        val bubbleRowHeight = if (bubbleGroupExpanded && count > 0) {
+            bubbleSize
+        } else bubbleSize + (count - 1) * dp(14)
         row.layoutParams = (row.layoutParams as? FrameLayout.LayoutParams)?.apply {
-            this.width = bubbleRowWidth
-            this.height = bubbleSize
+            this.width = bubbleSize
+            this.height = bubbleRowHeight
         }
         sessions.forEachIndexed { index, session ->
             val bubble = FrameLayout(this).apply {
@@ -274,9 +274,10 @@ class FloatingBrowserService : Service() {
                 }
                 setOnTouchListener(createBubbleGroupDragListener(session.id))
             }
-            val left = if (bubbleGroupExpanded) index * (bubbleSize - overlap) else (count - index - 1) * dp(10)
+            val top = if (bubbleGroupExpanded) 0 else (count - index - 1) * dp(14)
             row.addView(bubble, FrameLayout.LayoutParams(bubbleSize, bubbleSize, Gravity.TOP or Gravity.START).apply {
-                leftMargin = left
+                leftMargin = 0
+                topMargin = top
             })
             bubble.bringToFront()
         }
@@ -349,10 +350,9 @@ class FloatingBrowserService : Service() {
                                 .apply()
                         }
                         bubbleCloseTarget?.visibility = View.GONE
-                    } else if (!bubbleGroupExpanded) {
-                        bubbleGroupExpanded = true
-                        refreshBubbleGroup()
                     } else {
+                        // Tapping any visible bubble selects its browser immediately.
+                        bubbleGroupExpanded = false
                         activateSession(sessionId)
                     }
                     true
