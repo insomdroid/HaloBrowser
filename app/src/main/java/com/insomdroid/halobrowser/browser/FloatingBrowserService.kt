@@ -36,8 +36,11 @@ import kotlin.math.max
 class FloatingBrowserService : Service() {
     companion object {
         const val ACTION_CREATE_SESSION = "com.insomdroid.halobrowser.CREATE_SESSION"
+        const val ACTION_SELECT_SESSION = "com.insomdroid.halobrowser.SELECT_SESSION"
+        const val ACTION_CLOSE_SESSION = "com.insomdroid.halobrowser.CLOSE_SESSION"
         const val ACTION_STOP = "com.insomdroid.halobrowser.STOP"
         const val EXTRA_URL = "extra_url"
+        const val EXTRA_SESSION_ID = "extra_session_id"
         private const val CHANNEL_ID = "halobrowser_floating"
         private const val NOTIFICATION_ID = 1001
         private const val PREFS = "halo_sessions"
@@ -77,6 +80,12 @@ class FloatingBrowserService : Service() {
                     return START_NOT_STICKY
                 }
                 createSession(intent.getStringExtra(EXTRA_URL) ?: "https://www.google.com")
+            }
+            ACTION_SELECT_SESSION -> {
+                intent.getStringExtra(EXTRA_SESSION_ID)?.let(::activateSession)
+            }
+            ACTION_CLOSE_SESSION -> {
+                intent.getStringExtra(EXTRA_SESSION_ID)?.let(::closeSession)
             }
             ACTION_STOP -> {
                 stopSelf()
