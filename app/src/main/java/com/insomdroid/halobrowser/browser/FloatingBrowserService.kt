@@ -225,12 +225,12 @@ class FloatingBrowserService : Service() {
         val bubbleSize = dp(72)
         val overlap = dp(26)
         val count = sessions.size
-        val width = if (bubbleGroupExpanded && count > 0) {
+        val bubbleRowWidth = if (bubbleGroupExpanded && count > 0) {
             bubbleSize + (count - 1) * (bubbleSize - overlap)
         } else bubbleSize
         row.layoutParams = (row.layoutParams as? FrameLayout.LayoutParams)?.apply {
-            width = width
-            height = bubbleSize
+            this.width = bubbleRowWidth
+            this.height = bubbleSize
         }
         sessions.forEachIndexed { index, session ->
             val bubble = TextView(this).apply {
@@ -379,67 +379,100 @@ class FloatingBrowserService : Service() {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(Color.rgb(22, 22, 22))
             elevation = dp(12).toFloat()
+            clipToPadding = true
         }
+
         val dragHeader = TextView(this).apply {
-            text = "HALOBROWSER  •  DRAG TO MOVE"
-            textSize = 11f
+            text = "HALOBROWSER"
+            textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(Color.LTGRAY)
             setBackgroundColor(Color.rgb(32, 32, 32))
             setPadding(dp(8), 0, dp(8), 0)
             setOnTouchListener(createPanelDragListener())
         }
-        val toolbar = LinearLayout(this).apply {
+
+        val addressRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(6), dp(4))
+            setPadding(dp(8), dp(6), dp(8), dp(4))
         }
         val address = EditText(this).apply {
             hint = "Search or enter URL"
             setSingleLine(true)
+            textSize = 14f
             setTextColor(Color.WHITE)
             setHintTextColor(Color.LTGRAY)
+            setPadding(dp(10), 0, dp(10), 0)
             setBackgroundColor(Color.rgb(48, 48, 48))
-            setOnEditorActionListener { _, _, _ ->
-                loadAddress()
-                true
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                ) {
+                    loadAddress()
+                    true
+                } else false
             }
-        }
-        val back = Button(this).apply {
-            text = "‹"
-            setOnClickListener { webViews[activeSessionId]?.let { if (it.canGoBack()) it.goBack() } }
-        }
-        val forward = Button(this).apply {
-            text = "›"
-            setOnClickListener { webViews[activeSessionId]?.let { if (it.canGoForward()) it.goForward() } }
-        }
-        val reload = Button(this).apply {
-            text = "↻"
-            setOnClickListener { webViews[activeSessionId]?.reload() }
         }
         val go = Button(this).apply {
             text = "GO"
+            minWidth = dp(48)
             setOnClickListener { loadAddress() }
         }
         val close = Button(this).apply {
             text = "×"
+            minWidth = dp(44)
             contentDescription = "Close browser panel"
             setOnClickListener { hidePanel() }
         }
-        toolbar.addView(back, LinearLayout.LayoutParams(dp(36), dp(48)))
-        toolbar.addView(forward, LinearLayout.LayoutParams(dp(36), dp(48)))
-        toolbar.addView(reload, LinearLayout.LayoutParams(dp(36), dp(48)))
-        val newTab = Button(this).apply {
-            text = "+"
-            contentDescription = "New browser tab"
-            setOnClickListener { createSession("https://www.google.com") }
+        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
+        addressRow.addView(go, LinearLayout.LayoutParams(dp(52), dp(48)))
+        addressRow.addView(close, LinearLayout.LayoutParams(dp(44), dp(48)))
+
+        val navigationRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(dp(8), 0, dp(8), dp(4))
         }
-        toolbar.addView(newTab, LinearLayout.LayoutParams(dp(40), dp(48)))
-        toolbar.addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
-        toolbar.addView(go, LinearLayout.LayoutParams(dp(64), dp(48)))
-        toolbar.addView(close, LinearLayout.LayoutParams(dp(48), dp(48)))
-        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val container = FrameLayout(this)
+        fun navigationButton(label: String, description: String, action: () -> Unit): Button =
+            Button(this).apply {
+                text = label
+                textSize = 18f
+                minWidth = dp(48)
+                contentDescription = description
+                setOnClickListener { action() }
+            }
+
+        navigationRow.addView(
+            navigationButton("‹", "Back") {
+                webViews[activeSessionId]?.let { if (it.canGoBack()) it.goBack() }
+            },
+            LinearLayout.LayoutParams(0, dp(44), 1f)
+        )
+        navigationRow.addView(
+            navigationButton("›", "Forward") {
+                webViews[activeSessionId]?.let { if (it.canGoForward()) it.goForward() }
+            },
+            LinearLayout.LayoutParams(0, dp(44), 1f)
+        )
+        navigationRow.addView(
+            navigationButton("↻", "Reload") { webViews[activeSessionId]?.reload() },
+            LinearLayout.LayoutParams(0, dp(44), 1f)
+        )
+        navigationRow.addView(
+            navigationButton("+", "New browser session") {
+                createSession("https://www.google.com")
+            },
+            LinearLayout.LayoutParams(0, dp(44), 1f)
+        )
+
+        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+        }
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.WHITE)
+        }
         val resizeHandle = TextView(this).apply {
             text = "━━━━"
             textSize = 13f
@@ -449,11 +482,15 @@ class FloatingBrowserService : Service() {
             contentDescription = "Resize browser panel"
             setOnTouchListener(createPanelResizeListener())
         }
+
         panel.addView(dragHeader, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
         ))
-        panel.addView(toolbar, LinearLayout.LayoutParams(
+        panel.addView(addressRow, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
+        ))
+        panel.addView(navigationRow, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
         ))
         panel.addView(progress, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(3)
@@ -464,6 +501,7 @@ class FloatingBrowserService : Service() {
         panel.addView(resizeHandle, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(24)
         ))
+
         browserPanel = panel
         webContainer = container
         addressInput = address
@@ -474,10 +512,16 @@ class FloatingBrowserService : Service() {
     private fun attachPanelWindow() {
         val panel = browserPanel ?: return
         if (overlays.isAttached(panel)) return
-        val screenWidth = resources.displayMetrics.widthPixels
-        val screenHeight = resources.displayMetrics.heightPixels
-        val initialWidth = minOf(dp(420), max(dp(280), screenWidth - dp(16)))
-        val initialHeight = minOf(dp(520), max(dp(320), screenHeight - dp(120)))
+
+        val metrics = resources.displayMetrics
+        val screenWidth = metrics.widthPixels
+        val screenHeight = metrics.heightPixels
+        val horizontalMargin = dp(8)
+        val verticalMargin = dp(32)
+        val availableWidth = (screenWidth - horizontalMargin * 2).coerceAtLeast(dp(1))
+        val availableHeight = (screenHeight - verticalMargin * 2).coerceAtLeast(dp(1))
+        val initialWidth = minOf(dp(420), availableWidth)
+        val initialHeight = minOf(dp(600), availableHeight)
         val params = WindowManager.LayoutParams(
             initialWidth,
             initialHeight,
@@ -487,8 +531,8 @@ class FloatingBrowserService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = max(dp(8), (screenWidth - initialWidth) / 2)
-            y = max(dp(32), screenHeight - initialHeight - dp(72))
+            x = (screenWidth - initialWidth) / 2
+            y = (screenHeight - initialHeight) / 2
         }
         panelParams = params
         overlays.add(panel, params)
