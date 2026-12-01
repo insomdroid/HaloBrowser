@@ -178,8 +178,8 @@ class FloatingBrowserService : Service() {
         }
         val stored = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE)
         val rowParams = FrameLayout.LayoutParams(dp(78), dp(78), Gravity.TOP or Gravity.START).apply {
-            leftMargin = stored.getInt("group_x", dp(8)).coerceIn(0, max(0, screenWidth - dp(78)))
-            topMargin = stored.getInt("group_y", dp(110)).coerceIn(0, max(0, panelHeight - dp(100)))
+            leftMargin = stored.getInt("panel_bubble_x", dp(8)).coerceIn(0, max(0, screenWidth - dp(78)))
+            topMargin = stored.getInt("panel_bubble_y", dp(64)).coerceIn(0, max(0, panelHeight - dp(100)))
         }
         root.addView(row, rowParams)
 
@@ -318,8 +318,8 @@ class FloatingBrowserService : Service() {
                             closeSession(sessionId)
                         } else {
                             getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
-                                .putInt("group_x", rowParams.leftMargin)
-                                .putInt("group_y", rowParams.topMargin)
+                                .putInt("panel_bubble_x", rowParams.leftMargin)
+                                .putInt("panel_bubble_y", rowParams.topMargin)
                                 .apply()
                         }
                         bubbleCloseTarget?.visibility = View.GONE
