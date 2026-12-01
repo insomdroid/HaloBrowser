@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.os.Build
@@ -23,6 +24,7 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -51,6 +53,7 @@ class FloatingBrowserService : Service() {
     private lateinit var overlays: OverlayController
     private val sessions = mutableListOf<BrowserSession>()
     private val webViews = mutableMapOf<String, WebView>()
+    private val sessionIcons = mutableMapOf<String, Bitmap>()
     private var bubbleGroupView: FrameLayout? = null
     private var bubbleRow: FrameLayout? = null
     private var bubbleGroupParams: WindowManager.LayoutParams? = null
@@ -642,6 +645,14 @@ class FloatingBrowserService : Service() {
                 }
             }
             webChromeClient = object : WebChromeClient() {
+                override fun onReceivedIcon(view: WebView?, icon: Bitmap?) {
+                    super.onReceivedIcon(view, icon)
+                    if (icon != null) {
+                        sessionIcons[session.id] = icon
+                        refreshBubbleGroup()
+                    }
+                }
+
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
                     if (activeSessionId == session.id) progressBar?.progress = newProgress
                 }
@@ -686,6 +697,7 @@ class FloatingBrowserService : Service() {
             webView.destroy()
         }
         webViews.remove(id)
+        sessionIcons.remove(id)
 
         getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
             .remove("${id}_x")
@@ -756,6 +768,7 @@ class FloatingBrowserService : Service() {
             webView.destroy()
         }
         webViews.clear()
+        sessionIcons.clear()
         sessions.forEach { session ->
             session.lifecycle = BrowserSessionLifecycle.COLD
         }
