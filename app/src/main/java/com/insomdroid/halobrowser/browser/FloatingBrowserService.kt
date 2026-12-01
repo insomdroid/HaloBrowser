@@ -51,7 +51,8 @@ class FloatingBrowserService : Service() {
     private lateinit var overlays: OverlayController
     private val sessions = mutableListOf<BrowserSession>()
     private val webViews = mutableMapOf<String, WebView>()
-    private val bubbleViews = linkedMapOf<String, TextView>()
+    private val bubbleViews = linkedMapOf<String, FrameLayout>()
+    private val bubbleIconViews = linkedMapOf<String, TextView>()
     private val bubbleParams = mutableMapOf<String, WindowManager.LayoutParams>()
     private var activeSessionId: String? = null
     private var browserPanel: LinearLayout? = null
@@ -150,20 +151,48 @@ class FloatingBrowserService : Service() {
 
     private fun createBubble(session: BrowserSession, index: Int) {
         if (bubbleViews.containsKey(session.id)) return
-        val bubble = TextView(this).apply {
+
+        val bubble = FrameLayout(this).apply {
+            contentDescription = "Browser session ${index + 1}"
+            clipChildren = false
+            clipToPadding = false
+        }
+        val icon = TextView(this).apply {
             text = if (session.id == activeSessionId) "●" else "○"
             textSize = 18f
             gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.rgb(38, 38, 38))
             elevation = dp(8).toFloat()
-            contentDescription = "Browser session ${index + 1}"
+            contentDescription = "Open browser session ${index + 1}"
+            setOnTouchListener(createBubbleTouchListener(session.id, bubble))
+            setOnClickListener { activateSession(session.id) }
         }
+        bubble.addView(
+            icon,
+            FrameLayout.LayoutParams(dp(52), dp(52), Gravity.BOTTOM or Gravity.START)
+        )
+
+        val close = TextView(this).apply {
+            text = "×"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(170, 45, 45))
+            elevation = dp(12).toFloat()
+            contentDescription = "Close browser session ${index + 1}"
+            setOnClickListener { closeSession(session.id) }
+        }
+        bubble.addView(
+            close,
+            FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP or Gravity.END)
+        )
+
         val saved = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE)
         val screenWidth = resources.displayMetrics.widthPixels
         val defaultX = max(dp(8), screenWidth - dp(64) - (index % 4) * dp(58))
         val params = WindowManager.LayoutParams(
-            dp(52), dp(52), overlayType(),
+            dp(60), dp(60), overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
@@ -172,14 +201,13 @@ class FloatingBrowserService : Service() {
             x = saved.getInt("${session.id}_x", defaultX)
             y = saved.getInt("${session.id}_y", dp(120) + (index / 4) * dp(60))
         }
-        bubble.setOnTouchListener(createBubbleTouchListener(session.id))
-        bubble.setOnClickListener { activateSession(session.id) }
         overlays.add(bubble, params)
         bubbleViews[session.id] = bubble
+        bubbleIconViews[session.id] = icon
         bubbleParams[session.id] = params
     }
 
-    private fun createBubbleTouchListener(sessionId: String): View.OnTouchListener {
+    private fun createBubbleTouchListener(sessionId: String, bubbleWindow: View): View.OnTouchListener {
         val gestureDetector = GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
             override fun onLongPress(event: MotionEvent) {
                 closeSession(sessionId)
@@ -208,25 +236,25 @@ class FloatingBrowserService : Service() {
                     if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
                     if (moved) {
                         params.x = (startX + dx).toInt().coerceIn(
-                            0, max(0, resources.displayMetrics.widthPixels - view.width)
+                            0, max(0, resources.displayMetrics.widthPixels - bubbleWindow.width)
                         )
                         params.y = (startY + dy).toInt().coerceIn(
-                            0, max(0, resources.displayMetrics.heightPixels - view.height)
+                            0, max(0, resources.displayMetrics.heightPixels - bubbleWindow.height)
                         )
-                        overlays.update(view, params)
+                        overlays.update(bubbleWindow, params)
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (moved) {
                         val screenWidth = resources.displayMetrics.widthPixels
-                        params.x = if (params.x + view.width / 2 < screenWidth / 2) {
+                        params.x = if (params.x + bubbleWindow.width / 2 < screenWidth / 2) {
                             dp(8)
                         } else {
-                            max(dp(8), screenWidth - view.width - dp(8))
+                            max(dp(8), screenWidth - bubbleWindow.width - dp(8))
                         }
                         params.y = params.y.coerceIn(
-                            dp(8), max(dp(8), resources.displayMetrics.heightPixels - view.height - dp(8))
+                            dp(8), max(dp(8), resources.displayMetrics.heightPixels - bubbleWindow.height - dp(8))
                         )
                         overlays.update(view, params)
                         getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
@@ -324,8 +352,8 @@ class FloatingBrowserService : Service() {
         }
         session.lifecycle = BrowserSessionLifecycle.ACTIVE
         activeSessionId = id
-        bubbleViews.forEach { (bubbleId, bubble) ->
-            bubble.text = if (bubbleId == id) "●" else "○"
+        bubbleIconViews.forEach { (bubbleId, icon) ->
+            icon.text = if (bubbleId == id) "●" else "○"
         }
         val panel = browserPanel ?: createBrowserPanel()
         val container = webContainer ?: return
@@ -605,6 +633,7 @@ class FloatingBrowserService : Service() {
         webViews.remove(id)
 
         bubbleViews.remove(id)?.let { overlays.remove(it) }
+        bubbleIconViews.remove(id)
         bubbleParams.remove(id)
         getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
             .remove("${id}_x")
@@ -678,6 +707,7 @@ class FloatingBrowserService : Service() {
             session.lifecycle = BrowserSessionLifecycle.COLD
         }
         bubbleViews.clear()
+        bubbleIconViews.clear()
         bubbleParams.clear()
         overlays.removeAll()
         super.onDestroy()
