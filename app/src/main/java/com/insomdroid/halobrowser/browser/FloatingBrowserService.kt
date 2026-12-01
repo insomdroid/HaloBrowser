@@ -420,7 +420,7 @@ class FloatingBrowserService : Service() {
         fun toolbarButton(
             icon: Int,
             description: String,
-            action: () -> Unit
+            action: (ImageButton) -> Unit
         ): ImageButton = ImageButton(this).apply {
             setImageResource(icon)
             imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
@@ -428,17 +428,17 @@ class FloatingBrowserService : Service() {
             scaleType = ImageView.ScaleType.CENTER_INSIDE
             contentDescription = description
             setPadding(dp(10), dp(10), dp(10), dp(10))
-            setOnClickListener { action() }
+            setOnClickListener { action(this) }
         }
 
         toolbar.addView(
-            toolbarButton(android.R.drawable.ic_media_previous, "Back") {
+            toolbarButton(android.R.drawable.ic_media_previous, "Back") { _ ->
                 webViews[activeSessionId]?.let { if (it.canGoBack()) it.goBack() }
             },
             LinearLayout.LayoutParams(dp(48), dp(48))
         )
         toolbar.addView(
-            toolbarButton(android.R.drawable.ic_media_next, "Forward") {
+            toolbarButton(android.R.drawable.ic_media_next, "Forward") { _ ->
                 webViews[activeSessionId]?.let { if (it.canGoForward()) it.goForward() }
             },
             LinearLayout.LayoutParams(dp(48), dp(48))
@@ -476,14 +476,13 @@ class FloatingBrowserService : Service() {
             }
         )
         toolbar.addView(
-            toolbarButton(android.R.drawable.ic_popup_sync, "Refresh") {
+            toolbarButton(android.R.drawable.ic_popup_sync, "Refresh") { _ ->
                 webViews[activeSessionId]?.reload()
             },
             LinearLayout.LayoutParams(dp(48), dp(48))
         )
         toolbar.addView(
-            toolbarButton(android.R.drawable.ic_menu_more, "More Options") {
-                val anchor = it
+            toolbarButton(android.R.drawable.ic_menu_more, "More Options") { anchor ->
                 android.widget.PopupMenu(this, anchor).apply {
                     menu.add("New Tab").setOnMenuItemClickListener {
                         createSession("https://www.google.com")
