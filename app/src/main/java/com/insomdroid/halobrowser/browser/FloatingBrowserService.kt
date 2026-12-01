@@ -401,37 +401,63 @@ class FloatingBrowserService : Service() {
     }
 
     private fun createBrowserPanel(): LinearLayout {
-        val panel = LinearLayout(this).apply {
+        // Port of the reference APK's browser_fragment.xml:
+        // one horizontal toolbar, 2dp progress indicator, then a full-size WebView.
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(22, 22, 22))
-            elevation = dp(12).toFloat()
+            setBackgroundColor(Color.rgb(250, 250, 250)) // #FAFAFA
             clipToPadding = true
         }
 
-        val dragHeader = TextView(this).apply {
-            text = "HALOBROWSER"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
-            setBackgroundColor(Color.rgb(32, 32, 32))
-            setPadding(dp(8), 0, dp(8), 0)
-            setOnTouchListener(createPanelDragListener())
-        }
-
-        val addressRow = LinearLayout(this).apply {
+        val toolbar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), dp(6), dp(8), dp(4))
+            setBackgroundColor(Color.rgb(28, 35, 51)) // #1C2333
+            setPadding(dp(12), dp(8), dp(12), dp(8))
         }
+
+        fun toolbarButton(
+            icon: Int,
+            description: String,
+            action: () -> Unit
+        ): ImageButton = ImageButton(this).apply {
+            setImageResource(icon)
+            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            contentDescription = description
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            setOnClickListener { action() }
+        }
+
+        toolbar.addView(
+            toolbarButton(android.R.drawable.ic_media_previous, "Back") {
+                webViews[activeSessionId]?.let { if (it.canGoBack()) it.goBack() }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48))
+        )
+        toolbar.addView(
+            toolbarButton(android.R.drawable.ic_media_next, "Forward") {
+                webViews[activeSessionId]?.let { if (it.canGoForward()) it.goForward() }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48))
+        )
+
         val address = EditText(this).apply {
             hint = "Search or enter URL"
             setSingleLine(true)
+            maxLines = 1
             textSize = 14f
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.LTGRAY)
-            setPadding(dp(10), 0, dp(10), 0)
-            setBackgroundColor(Color.rgb(48, 48, 48))
+            setTextColor(Color.rgb(32, 33, 36))
+            setHintTextColor(Color.rgb(154, 160, 166))
+            setPadding(dp(12), 0, dp(12), 0)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.WHITE)
+                cornerRadius = dp(4).toFloat()
+            }
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_GO
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_VARIATION_URI
             setOnEditorActionListener { _, actionId, _ ->
                 if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_GO ||
                     actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE
@@ -441,98 +467,85 @@ class FloatingBrowserService : Service() {
                 } else false
             }
         }
-        val go = Button(this).apply {
-            text = "GO"
-            minWidth = dp(48)
-            setOnClickListener { loadAddress() }
-        }
-        val close = Button(this).apply {
-            text = "×"
-            minWidth = dp(44)
-            contentDescription = "Close browser panel"
-            setOnClickListener { hidePanel() }
-        }
-        addressRow.addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
-        addressRow.addView(go, LinearLayout.LayoutParams(dp(52), dp(48)))
-        addressRow.addView(close, LinearLayout.LayoutParams(dp(44), dp(48)))
-
-        val navigationRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(dp(8), 0, dp(8), dp(4))
-        }
-        fun navigationButton(label: String, description: String, action: () -> Unit): Button =
-            Button(this).apply {
-                text = label
-                textSize = 18f
-                minWidth = dp(48)
-                contentDescription = description
-                setOnClickListener { action() }
+        toolbar.addView(
+            address,
+            LinearLayout.LayoutParams(0, dp(40), 1f).apply {
+                leftMargin = dp(12)
+                rightMargin = dp(12)
             }
+        )
+        toolbar.addView(
+            toolbarButton(android.R.drawable.ic_popup_sync, "Refresh") {
+                webViews[activeSessionId]?.reload()
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48))
+        )
+        toolbar.addView(
+            toolbarButton(android.R.drawable.ic_menu_more, "More Options") {
+                val anchor = it
+                android.widget.PopupMenu(this, anchor).apply {
+                    menu.add("New Tab").setOnMenuItemClickListener {
+                        createSession("https://www.google.com")
+                        true
+                    }
+                    menu.add("Browser Manager").setOnMenuItemClickListener {
+                        val intent = Intent(this@FloatingBrowserService, BrowserManagerActivity::class.java)
+                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        startActivity(intent)
+                        true
+                    }
+                    menu.add("Close Browser").setOnMenuItemClickListener {
+                        hidePanel()
+                        true
+                    }
+                    show()
+                }
+            },
+            LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+                leftMargin = dp(4)
+            }
+        )
 
-        navigationRow.addView(
-            navigationButton("‹", "Back") {
-                webViews[activeSessionId]?.let { if (it.canGoBack()) it.goBack() }
-            },
-            LinearLayout.LayoutParams(0, dp(44), 1f)
-        )
-        navigationRow.addView(
-            navigationButton("›", "Forward") {
-                webViews[activeSessionId]?.let { if (it.canGoForward()) it.goForward() }
-            },
-            LinearLayout.LayoutParams(0, dp(44), 1f)
-        )
-        navigationRow.addView(
-            navigationButton("↻", "Reload") { webViews[activeSessionId]?.reload() },
-            LinearLayout.LayoutParams(0, dp(44), 1f)
-        )
-        navigationRow.addView(
-            navigationButton("+", "New browser session") {
-                createSession("https://www.google.com")
-            },
-            LinearLayout.LayoutParams(0, dp(44), 1f)
-        )
-
-        val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+        val progress = ProgressBar(
+            this,
+            null,
+            android.R.attr.progressBarStyleHorizontal
+        ).apply {
             max = 100
+            visibility = View.GONE
         }
-        val container = FrameLayout(this).apply {
-            setBackgroundColor(Color.WHITE)
-        }
-        val resizeHandle = TextView(this).apply {
-            text = "━━━━"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
-            setBackgroundColor(Color.rgb(32, 32, 32))
-            contentDescription = "Resize browser panel"
-            setOnTouchListener(createPanelResizeListener())
+        val webViewContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(250, 250, 250))
         }
 
-        panel.addView(dragHeader, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(28)
-        ))
-        panel.addView(addressRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
-        ))
-        panel.addView(navigationRow, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
-        ))
-        panel.addView(progress, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(3)
-        ))
-        panel.addView(container, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-        ))
-        panel.addView(resizeHandle, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(24)
-        ))
+        root.addView(
+            toolbar,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        )
+        root.addView(
+            progress,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(2)
+            )
+        )
+        root.addView(
+            webViewContainer,
+            LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                0,
+                1f
+            )
+        )
 
-        browserPanel = panel
-        webContainer = container
+        browserPanel = root
+        webContainer = webViewContainer
         addressInput = address
         progressBar = progress
-        return panel
+        return root
     }
 
     private fun attachPanelWindow() {
