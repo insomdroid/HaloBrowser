@@ -251,6 +251,39 @@ class FloatingBrowserService : Service() {
         }
     }
 
+    private fun activateSession(id: String) {
+        val session = sessions.firstOrNull { it.id == id } ?: return
+        val previousId = activeSessionId
+        if (previousId != null && previousId != id) {
+            sessions.firstOrNull { it.id == previousId }?.let { previous ->
+                previous.lifecycle = if (webViews.containsKey(previous.id)) {
+                    BrowserSessionLifecycle.BACKGROUND_WARM
+                } else {
+                    BrowserSessionLifecycle.COLD
+                }
+            }
+        }
+        session.lifecycle = BrowserSessionLifecycle.ACTIVE
+        activeSessionId = id
+
+        val panel = browserPanel ?: createBrowserPanel()
+        val container = webContainer ?: return
+        container.removeAllViews()
+        val webView = webViews.getOrPut(id) { createWebView(session) }
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        container.addView(
+            webView,
+            FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT
+            )
+        )
+        addressInput?.setText(session.url)
+        panelExpanded = true
+        panel.visibility = View.VISIBLE
+        attachPanelWindow()
+    }
+
     private fun createBrowserPanel(): LinearLayout {
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
