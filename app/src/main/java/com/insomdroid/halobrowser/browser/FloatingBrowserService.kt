@@ -180,9 +180,9 @@ class FloatingBrowserService : Service() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        scroll.addView(row, android.widget.HorizontalScrollView.LayoutParams(
-            android.widget.HorizontalScrollView.LayoutParams.WRAP_CONTENT,
-            android.widget.HorizontalScrollView.LayoutParams.MATCH_PARENT
+        scroll.addView(row, android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT
         ))
         val add = TextView(this).apply {
             text = "+"
