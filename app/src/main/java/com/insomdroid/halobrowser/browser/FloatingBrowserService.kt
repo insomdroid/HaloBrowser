@@ -256,7 +256,7 @@ class FloatingBrowserService : Service() {
                         params.y = params.y.coerceIn(
                             dp(8), max(dp(8), resources.displayMetrics.heightPixels - bubbleWindow.height - dp(8))
                         )
-                        overlays.update(view, params)
+                        overlays.update(bubbleWindow, params)
                         getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
                             .putInt("${sessionId}_x", params.x)
                             .putInt("${sessionId}_y", params.y)
