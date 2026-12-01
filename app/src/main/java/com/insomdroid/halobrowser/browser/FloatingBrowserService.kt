@@ -208,18 +208,7 @@ class FloatingBrowserService : Service() {
                 }
                 elevation = dp(6).toFloat()
                 contentDescription = "Browser bubble ${index + 1}"
-                setOnClickListener {
-                    if (!bubbleGroupExpanded) {
-                        bubbleGroupExpanded = true
-                        refreshBubbleGroup()
-                    } else if (session.id == activeSessionId) {
-                        bubbleGroupExpanded = false
-                        refreshBubbleGroup()
-                    } else {
-                        activateSession(session.id)
-                    }
-                }
-                setOnTouchListener(createBubbleGroupDragListener(bubbleGroupView ?: this))
+                setOnTouchListener(createBubbleGroupDragListener(bubbleGroupView ?: this, session.id))
             }
             val left = if (bubbleGroupExpanded) index * (bubbleSize - overlap) else (count - index - 1) * dp(7)
             row.addView(bubble, FrameLayout.LayoutParams(bubbleSize, bubbleSize, Gravity.TOP or Gravity.START).apply {
@@ -229,7 +218,7 @@ class FloatingBrowserService : Service() {
         }
     }
 
-    private fun createBubbleGroupDragListener(group: View): View.OnTouchListener {
+    private fun createBubbleGroupDragListener(group: View, sessionId: String): View.OnTouchListener {
         var downRawX = 0f
         var downRawY = 0f
         var startX = 0
@@ -244,7 +233,7 @@ class FloatingBrowserService : Service() {
                     startX = params.x
                     startY = params.y
                     moved = false
-                    false
+                    true
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
@@ -258,9 +247,19 @@ class FloatingBrowserService : Service() {
                     moved
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
-                        .putInt("group_x", params.x).putInt("group_y", params.y).apply()
-                    moved
+                    if (moved) {
+                        getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
+                            .putInt("group_x", params.x).putInt("group_y", params.y).apply()
+                    } else if (!bubbleGroupExpanded) {
+                        bubbleGroupExpanded = true
+                        refreshBubbleGroup()
+                    } else if (sessionId == activeSessionId) {
+                        bubbleGroupExpanded = false
+                        refreshBubbleGroup()
+                    } else {
+                        activateSession(sessionId)
+                    }
+                    true
                 }
                 MotionEvent.ACTION_CANCEL -> moved
                 else -> false
