@@ -25,6 +25,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ImageButton
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -486,12 +487,6 @@ class FloatingBrowserService : Service() {
                 android.widget.PopupMenu(this, anchor).apply {
                     menu.add("New Tab").setOnMenuItemClickListener {
                         createSession("https://www.google.com")
-                        true
-                    }
-                    menu.add("Browser Manager").setOnMenuItemClickListener {
-                        val intent = Intent(this@FloatingBrowserService, BrowserManagerActivity::class.java)
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        startActivity(intent)
                         true
                     }
                     menu.add("Close Browser").setOnMenuItemClickListener {
