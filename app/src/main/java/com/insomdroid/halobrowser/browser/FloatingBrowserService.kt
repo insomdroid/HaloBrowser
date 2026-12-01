@@ -51,9 +51,10 @@ class FloatingBrowserService : Service() {
     private lateinit var overlays: OverlayController
     private val sessions = mutableListOf<BrowserSession>()
     private val webViews = mutableMapOf<String, WebView>()
-    private var bubbleGroupView: LinearLayout? = null
-    private var bubbleRow: LinearLayout? = null
+    private var bubbleGroupView: FrameLayout? = null
+    private var bubbleRow: FrameLayout? = null
     private var bubbleGroupParams: WindowManager.LayoutParams? = null
+    private var bubbleGroupExpanded = false
     private var activeSessionId: String? = null
     private var browserPanel: LinearLayout? = null
     private var webContainer: FrameLayout? = null
@@ -155,62 +156,22 @@ class FloatingBrowserService : Service() {
      */
     private fun createBubbleGroup() {
         if (bubbleGroupView != null) return
-
         val screenWidth = resources.displayMetrics.widthPixels
-        val group = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            setBackgroundColor(Color.rgb(24, 24, 24))
-            elevation = dp(10).toFloat()
-        }
-        val dragHandle = TextView(this).apply {
-            text = "⠿"
-            textSize = 20f
-            gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
-            contentDescription = "Move browser bubble group"
-            setOnTouchListener(createBubbleGroupDragListener(group))
-        }
-        val scroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            overScrollMode = View.OVER_SCROLL_NEVER
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        scroll.addView(row, android.view.ViewGroup.LayoutParams(
-            android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
-            android.view.ViewGroup.LayoutParams.MATCH_PARENT
-        ))
-        val add = TextView(this).apply {
-            text = "+"
-            textSize = 25f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(70, 70, 70))
-            contentDescription = "Create browser session"
-            setOnClickListener { createSession("https://www.google.com") }
-        }
-        group.addView(dragHandle, LinearLayout.LayoutParams(dp(32), dp(56)))
-        group.addView(scroll, LinearLayout.LayoutParams(0, dp(60), 1f))
-        group.addView(add, LinearLayout.LayoutParams(dp(48), dp(52)))
-
+        val root = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        val row = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        root.addView(row, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.TOP or Gravity.START))
         val params = WindowManager.LayoutParams(
-            max(dp(220), screenWidth - dp(24)), dp(68), overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            dp(72), dp(72), overlayType(),
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
             x = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE)
-                .getInt("group_x", max(dp(8), screenWidth - dp(300)))
-            y = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE)
-                .getInt("group_y", dp(120))
+                .getInt("group_x", dp(12).coerceAtMost(max(0, screenWidth - dp(72))))
+            y = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).getInt("group_y", dp(180))
         }
-        overlays.add(group, params)
-        bubbleGroupView = group
+        overlays.add(root, params)
+        bubbleGroupView = root
         bubbleRow = row
         bubbleGroupParams = params
         refreshBubbleGroup()
@@ -219,31 +180,52 @@ class FloatingBrowserService : Service() {
     private fun refreshBubbleGroup() {
         val row = bubbleRow ?: return
         row.removeAllViews()
+        val bubbleSize = dp(72)
+        val overlap = dp(34)
+        val count = sessions.size
+        val width = if (bubbleGroupExpanded && count > 0) {
+            bubbleSize + (count - 1) * (bubbleSize - overlap)
+        } else bubbleSize
+        row.layoutParams = FrameLayout.LayoutParams(width, bubbleSize)
+        bubbleGroupView?.let { group ->
+            bubbleGroupParams?.let { params ->
+                params.width = width
+                params.height = bubbleSize
+                overlays.update(group, params)
+            }
+        }
         sessions.forEachIndexed { index, session ->
-            val item = FrameLayout(this)
             val bubble = TextView(this).apply {
-                text = if (session.id == activeSessionId) "●" else "○"
-                textSize = 18f
+                text = session.title.takeIf { it.isNotBlank() && it != "New tab" }
+                    ?.firstOrNull()?.uppercaseChar()?.toString() ?: "▦"
+                textSize = 25f
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                setBackgroundColor(Color.rgb(48, 48, 48))
-                elevation = dp(5).toFloat()
-                contentDescription = "Select browser session ${index + 1}"
-                setOnClickListener { activateSession(session.id) }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(if (session.id == activeSessionId) Color.rgb(33, 150, 243) else Color.rgb(3, 169, 244))
+                    setStroke(dp(2), Color.WHITE)
+                }
+                elevation = dp(6).toFloat()
+                contentDescription = "Browser bubble ${index + 1}"
+                setOnClickListener {
+                    if (!bubbleGroupExpanded) {
+                        bubbleGroupExpanded = true
+                        refreshBubbleGroup()
+                    } else if (session.id == activeSessionId) {
+                        bubbleGroupExpanded = false
+                        refreshBubbleGroup()
+                    } else {
+                        activateSession(session.id)
+                    }
+                }
+                setOnTouchListener(createBubbleGroupDragListener(bubbleGroupView ?: this))
             }
-            item.addView(bubble, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
-            val close = TextView(this).apply {
-                text = "×"
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                setBackgroundColor(Color.rgb(170, 45, 45))
-                elevation = dp(9).toFloat()
-                contentDescription = "Close browser session ${index + 1}"
-                setOnClickListener { closeSession(session.id) }
-            }
-            item.addView(close, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.TOP or Gravity.END))
-            row.addView(item, LinearLayout.LayoutParams(dp(58), dp(56)))
+            val left = if (bubbleGroupExpanded) index * (bubbleSize - overlap) else (count - index - 1) * dp(7)
+            row.addView(bubble, FrameLayout.LayoutParams(bubbleSize, bubbleSize, Gravity.TOP or Gravity.START).apply {
+                marginStart = left
+            })
+            bubble.bringToFront()
         }
     }
 
@@ -253,7 +235,7 @@ class FloatingBrowserService : Service() {
         var startX = 0
         var startY = 0
         var moved = false
-        return View.OnTouchListener { view, event ->
+        return View.OnTouchListener { _, event ->
             val params = bubbleGroupParams ?: return@OnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
@@ -262,45 +244,25 @@ class FloatingBrowserService : Service() {
                     startX = params.x
                     startY = params.y
                     moved = false
-                    true
+                    false
                 }
                 MotionEvent.ACTION_MOVE -> {
                     val dx = event.rawX - downRawX
                     val dy = event.rawY - downRawY
-                    if (abs(dx) > dp(4) || abs(dy) > dp(4)) moved = true
+                    if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
                     if (moved) {
-                        params.x = (startX + dx).toInt().coerceIn(
-                            0, max(0, resources.displayMetrics.widthPixels - group.width)
-                        )
-                        params.y = (startY + dy).toInt().coerceIn(
-                            0, max(0, resources.displayMetrics.heightPixels - group.height)
-                        )
+                        params.x = (startX + dx).toInt().coerceIn(0, max(0, resources.displayMetrics.widthPixels - group.width))
+                        params.y = (startY + dy).toInt().coerceIn(0, max(0, resources.displayMetrics.heightPixels - group.height))
                         overlays.update(group, params)
                     }
-                    true
+                    moved
                 }
                 MotionEvent.ACTION_UP -> {
-                    if (moved) {
-                        val screenWidth = resources.displayMetrics.widthPixels
-                        params.x = if (params.x + group.width / 2 < screenWidth / 2) {
-                            dp(8)
-                        } else {
-                            max(dp(8), screenWidth - group.width - dp(8))
-                        }
-                        params.y = params.y.coerceIn(
-                            dp(8), max(dp(8), resources.displayMetrics.heightPixels - group.height - dp(8))
-                        )
-                        overlays.update(group, params)
-                        getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
-                            .putInt("group_x", params.x)
-                            .putInt("group_y", params.y)
-                            .apply()
-                    } else {
-                        view.performClick()
-                    }
-                    true
+                    if (moved) getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
+                        .putInt("group_x", params.x).putInt("group_y", params.y).apply()
+                    moved
                 }
-                MotionEvent.ACTION_CANCEL -> true
+                MotionEvent.ACTION_CANCEL -> moved
                 else -> false
             }
         }
@@ -685,6 +647,7 @@ class FloatingBrowserService : Service() {
         bubbleGroupView = null
         bubbleRow = null
         bubbleGroupParams = null
+        bubbleGroupExpanded = false
         overlays.removeAll()
         super.onDestroy()
     }
