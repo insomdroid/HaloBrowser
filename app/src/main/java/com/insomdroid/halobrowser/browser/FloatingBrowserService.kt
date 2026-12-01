@@ -157,12 +157,24 @@ class FloatingBrowserService : Service() {
     private fun createBubbleGroup() {
         if (bubbleGroupView != null) return
         val screenWidth = resources.displayMetrics.widthPixels
-        val root = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        val root = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+            setOnTouchListener { _, event ->
+                if (event.action == MotionEvent.ACTION_OUTSIDE && bubbleGroupExpanded) {
+                    bubbleGroupExpanded = false
+                    refreshBubbleGroup()
+                    true
+                } else false
+            }
+        }
         val row = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
         root.addView(row, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.TOP or Gravity.START))
         val params = WindowManager.LayoutParams(
             dp(72), dp(72), overlayType(),
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -244,7 +256,7 @@ class FloatingBrowserService : Service() {
                         params.y = (startY + dy).toInt().coerceIn(0, max(0, resources.displayMetrics.heightPixels - group.height))
                         overlays.update(group, params)
                     }
-                    moved
+                    true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (moved) {
@@ -252,9 +264,6 @@ class FloatingBrowserService : Service() {
                             .putInt("group_x", params.x).putInt("group_y", params.y).apply()
                     } else if (!bubbleGroupExpanded) {
                         bubbleGroupExpanded = true
-                        refreshBubbleGroup()
-                    } else if (sessionId == activeSessionId) {
-                        bubbleGroupExpanded = false
                         refreshBubbleGroup()
                     } else {
                         activateSession(sessionId)
