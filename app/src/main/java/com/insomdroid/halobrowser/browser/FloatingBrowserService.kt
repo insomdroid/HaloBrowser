@@ -266,27 +266,45 @@ class FloatingBrowserService : Service() {
         }
         overlays.add(add, params)
         add.tag = params
+        var downRawX = 0f
+        var downRawY = 0f
+        var startX = 0
+        var startY = 0
+        var moved = false
         add.setOnTouchListener { view, event ->
-            val lp = view.tag as? WindowManager.LayoutParams ?: return@setOnTouchListener false
+            val lp = view.tag as? WindowManager.LayoutParams
+                ?: return@setOnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
-                    view.setTag(android.R.id.custom, floatArrayOf(event.rawX, event.rawY, lp.x.toFloat(), lp.y.toFloat()))
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    startX = lp.x
+                    startY = lp.y
+                    moved = false
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    val start = view.getTag(android.R.id.custom) as? FloatArray ?: return@setOnTouchListener false
-                    lp.x = (start[2] + event.rawX - start[0]).toInt().coerceIn(0, max(0, resources.displayMetrics.widthPixels - view.width))
-                    lp.y = (start[3] + event.rawY - start[1]).toInt().coerceIn(0, max(0, resources.displayMetrics.heightPixels - view.height))
-                    overlays.update(view, lp)
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    val start = view.getTag(android.R.id.custom) as? FloatArray
-                    if (start != null && abs(event.rawX - start[0]) < dp(5) && abs(event.rawY - start[1]) < dp(5)) {
-                        view.performClick()
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
+                    if (moved) {
+                        lp.x = (startX + dx).toInt().coerceIn(
+                            0,
+                            max(0, resources.displayMetrics.widthPixels - view.width)
+                        )
+                        lp.y = (startY + dy).toInt().coerceIn(
+                            0,
+                            max(0, resources.displayMetrics.heightPixels - view.height)
+                        )
+                        overlays.update(view, lp)
                     }
                     true
                 }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) view.performClick()
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> true
                 else -> true
             }
         }
