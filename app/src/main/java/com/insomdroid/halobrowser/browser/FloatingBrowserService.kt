@@ -55,6 +55,9 @@ class FloatingBrowserService : Service() {
     private var bubbleRow: FrameLayout? = null
     private var bubbleGroupParams: WindowManager.LayoutParams? = null
     private var bubbleGroupExpanded = false
+    private var bubbleCloseTarget: TextView? = null
+    private var bubbleDragStartX = 0
+    private var bubbleDragStartY = 0
     private var activeSessionId: String? = null
     private var browserPanel: LinearLayout? = null
     private var webContainer: FrameLayout? = null
@@ -156,36 +159,63 @@ class FloatingBrowserService : Service() {
      */
     private fun createBubbleGroup() {
         if (bubbleGroupView != null) return
+
         val screenWidth = resources.displayMetrics.widthPixels
+        val screenHeight = resources.displayMetrics.heightPixels
+        val panelHeight = (screenHeight * 0.38f).toInt().coerceAtLeast(dp(260))
         val root = FrameLayout(this).apply {
             clipChildren = false
             clipToPadding = false
-            setOnTouchListener { _, event ->
-                if (event.action == MotionEvent.ACTION_OUTSIDE && bubbleGroupExpanded) {
-                    bubbleGroupExpanded = false
-                    refreshBubbleGroup()
-                    true
-                } else false
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.rgb(30, 43, 62))
+                cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.rgb(58, 74, 94))
             }
         }
-        val row = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
-        root.addView(row, FrameLayout.LayoutParams(dp(72), dp(72), Gravity.TOP or Gravity.START))
+        val row = FrameLayout(this).apply {
+            clipChildren = false
+            clipToPadding = false
+        }
+        val stored = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE)
+        val rowParams = FrameLayout.LayoutParams(dp(78), dp(78), Gravity.TOP or Gravity.START).apply {
+            leftMargin = stored.getInt("group_x", dp(8)).coerceIn(0, max(0, screenWidth - dp(78)))
+            topMargin = stored.getInt("group_y", dp(110)).coerceIn(0, max(0, panelHeight - dp(100)))
+        }
+        root.addView(row, rowParams)
+
+        val closeTarget = TextView(this).apply {
+            text = "×"
+            textSize = 34f
+            gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.rgb(22, 30, 43))
+                setStroke(dp(2), Color.rgb(150, 160, 174))
+            }
+            visibility = View.GONE
+            contentDescription = "Drop here to close browser bubble"
+        }
+        root.addView(closeTarget, FrameLayout.LayoutParams(dp(88), dp(88), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+            bottomMargin = dp(20)
+        })
+
         val params = WindowManager.LayoutParams(
-            dp(72), dp(72), overlayType(),
+            screenWidth, panelHeight, overlayType(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE)
-                .getInt("group_x", dp(12).coerceAtMost(max(0, screenWidth - dp(72))))
-            y = getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).getInt("group_y", dp(180))
+            gravity = Gravity.BOTTOM or Gravity.START
+            x = 0
+            y = dp(24)
         }
         overlays.add(root, params)
         bubbleGroupView = root
         bubbleRow = row
         bubbleGroupParams = params
+        bubbleCloseTarget = closeTarget
         refreshBubbleGroup()
     }
 
@@ -193,18 +223,14 @@ class FloatingBrowserService : Service() {
         val row = bubbleRow ?: return
         row.removeAllViews()
         val bubbleSize = dp(72)
-        val overlap = dp(34)
+        val overlap = dp(26)
         val count = sessions.size
         val width = if (bubbleGroupExpanded && count > 0) {
             bubbleSize + (count - 1) * (bubbleSize - overlap)
         } else bubbleSize
-        row.layoutParams = FrameLayout.LayoutParams(width, bubbleSize)
-        bubbleGroupView?.let { group ->
-            bubbleGroupParams?.let { params ->
-                params.width = width
-                params.height = bubbleSize
-                overlays.update(group, params)
-            }
+        row.layoutParams = (row.layoutParams as? FrameLayout.LayoutParams)?.apply {
+            width = width
+            height = bubbleSize
         }
         sessions.forEachIndexed { index, session ->
             val bubble = TextView(this).apply {
@@ -220,30 +246,33 @@ class FloatingBrowserService : Service() {
                 }
                 elevation = dp(6).toFloat()
                 contentDescription = "Browser bubble ${index + 1}"
-                setOnTouchListener(createBubbleGroupDragListener(bubbleGroupView ?: this, session.id))
+                setOnTouchListener(createBubbleGroupDragListener(session.id))
             }
-            val left = if (bubbleGroupExpanded) index * (bubbleSize - overlap) else (count - index - 1) * dp(7)
+            val left = if (bubbleGroupExpanded) index * (bubbleSize - overlap) else (count - index - 1) * dp(10)
             row.addView(bubble, FrameLayout.LayoutParams(bubbleSize, bubbleSize, Gravity.TOP or Gravity.START).apply {
-                marginStart = left
+                leftMargin = left
             })
             bubble.bringToFront()
         }
+        bubbleCloseTarget?.visibility = View.GONE
     }
 
-    private fun createBubbleGroupDragListener(group: View, sessionId: String): View.OnTouchListener {
+    private fun createBubbleGroupDragListener(sessionId: String): View.OnTouchListener {
         var downRawX = 0f
         var downRawY = 0f
-        var startX = 0
-        var startY = 0
+        var startLeft = 0
+        var startTop = 0
         var moved = false
         return View.OnTouchListener { _, event ->
-            val params = bubbleGroupParams ?: return@OnTouchListener false
+            val row = bubbleRow ?: return@OnTouchListener false
+            val root = bubbleGroupView ?: return@OnTouchListener false
+            val rowParams = row.layoutParams as? FrameLayout.LayoutParams ?: return@OnTouchListener false
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     downRawX = event.rawX
                     downRawY = event.rawY
-                    startX = params.x
-                    startY = params.y
+                    startLeft = rowParams.leftMargin
+                    startTop = rowParams.topMargin
                     moved = false
                     true
                 }
@@ -252,16 +281,48 @@ class FloatingBrowserService : Service() {
                     val dy = event.rawY - downRawY
                     if (abs(dx) > dp(5) || abs(dy) > dp(5)) moved = true
                     if (moved) {
-                        params.x = (startX + dx).toInt().coerceIn(0, max(0, resources.displayMetrics.widthPixels - group.width))
-                        params.y = (startY + dy).toInt().coerceIn(0, max(0, resources.displayMetrics.heightPixels - group.height))
-                        overlays.update(group, params)
+                        rowParams.leftMargin = (startLeft + dx).toInt().coerceIn(0, max(0, root.width - row.width))
+                        rowParams.topMargin = (startTop + dy).toInt().coerceIn(0, max(0, root.height - row.height - dp(110)))
+                        row.layoutParams = rowParams
+                        bubbleCloseTarget?.visibility = View.VISIBLE
+                        val target = bubbleCloseTarget
+                        if (target != null) {
+                            val targetLocation = IntArray(2)
+                            val rowLocation = IntArray(2)
+                            target.getLocationOnScreen(targetLocation)
+                            row.getLocationOnScreen(rowLocation)
+                            val centerX = rowLocation[0] + row.width / 2
+                            val centerY = rowLocation[1] + row.height / 2
+                            val targetCenterX = targetLocation[0] + target.width / 2
+                            val targetCenterY = targetLocation[1] + target.height / 2
+                            val overTarget = abs(centerX - targetCenterX) < target.width / 2 &&
+                                abs(centerY - targetCenterY) < target.height / 2
+                            target.alpha = if (overTarget) 1f else 0.65f
+                        }
                     }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (moved) {
-                        getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
-                            .putInt("group_x", params.x).putInt("group_y", params.y).apply()
+                        val target = bubbleCloseTarget
+                        val targetLocation = IntArray(2)
+                        val rowLocation = IntArray(2)
+                        target?.getLocationOnScreen(targetLocation)
+                        row.getLocationOnScreen(rowLocation)
+                        val centerX = rowLocation[0] + row.width / 2
+                        val centerY = rowLocation[1] + row.height / 2
+                        val overTarget = target != null &&
+                            abs(centerX - (targetLocation[0] + target.width / 2)) < target.width / 2 &&
+                            abs(centerY - (targetLocation[1] + target.height / 2)) < target.height / 2
+                        if (overTarget) {
+                            closeSession(sessionId)
+                        } else {
+                            getSharedPreferences(BUBBLE_PREFS, MODE_PRIVATE).edit()
+                                .putInt("group_x", rowParams.leftMargin)
+                                .putInt("group_y", rowParams.topMargin)
+                                .apply()
+                        }
+                        bubbleCloseTarget?.visibility = View.GONE
                     } else if (!bubbleGroupExpanded) {
                         bubbleGroupExpanded = true
                         refreshBubbleGroup()
@@ -270,7 +331,10 @@ class FloatingBrowserService : Service() {
                     }
                     true
                 }
-                MotionEvent.ACTION_CANCEL -> moved
+                MotionEvent.ACTION_CANCEL -> {
+                    bubbleCloseTarget?.visibility = View.GONE
+                    true
+                }
                 else -> false
             }
         }
@@ -656,6 +720,7 @@ class FloatingBrowserService : Service() {
         bubbleRow = null
         bubbleGroupParams = null
         bubbleGroupExpanded = false
+        bubbleCloseTarget = null
         overlays.removeAll()
         super.onDestroy()
     }
