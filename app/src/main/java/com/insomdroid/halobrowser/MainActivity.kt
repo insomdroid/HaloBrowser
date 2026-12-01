@@ -7,14 +7,20 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -23,7 +29,11 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.insomdroid.halobrowser.browser.BrowserManagerScreen
@@ -151,41 +161,130 @@ private fun HomeScreen(
     onStartBrowser: () -> Unit,
     onOpenManager: () -> Unit
 ) {
+    val navy = Color(0xFF080D2A)
+    val card = Color(0xFF1E293B)
+    val stroke = Color(0xFF334155)
+    val muted = Color(0xFF64748B)
+
     Surface(
         modifier = Modifier.fillMaxSize(),
-        color = MaterialTheme.colorScheme.background
+        color = navy
     ) {
         Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.Center
+            modifier = Modifier
+                .fillMaxSize()
+                .background(navy)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            verticalArrangement = Arrangement.Top
         ) {
-            Text("HALO", style = MaterialTheme.typography.displayMedium)
-            Text("Floating Browser", style = MaterialTheme.typography.headlineSmall)
-            Spacer(Modifier.height(12.dp))
-            Text("Open lightweight browser sessions in floating bubbles above other apps.")
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 44.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.size(64.dp),
+                    color = Color.Black,
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("ϟ", color = Color(0xFF9CCBFF), fontSize = 42.sp)
+                    }
+                }
+                Column(modifier = Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text(
+                        "Bubble Browser",
+                        color = Color.White,
+                        fontSize = 27.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                    Text(
+                        "FLOATING BROWSER",
+                        color = Color(0xFF64748B),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                OutlinedButton(onClick = onOpenManager) {
+                    Text("⚙", color = Color.White, fontSize = 20.sp)
+                }
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = card),
+                border = androidx.compose.foundation.BorderStroke(1.dp, stroke),
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp)
+            ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(24.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            modifier = Modifier.size(14.dp),
+                            color = if (overlayGranted) Color(0xFF10B981) else Color(0xFFF59E0B),
+                            shape = androidx.compose.foundation.shape.CircleShape
+                        ) {}
+                        Text(
+                            if (overlayGranted) "Service Active" else "Service Permission Required",
+                            modifier = Modifier.padding(start = 12.dp),
+                            color = if (overlayGranted) Color(0xFF10B981) else Color(0xFFF59E0B),
+                            fontSize = 18.sp
+                        )
+                    }
+                    Spacer(Modifier.height(28.dp))
+                    Text(
+                        "CONTROL CENTER",
+                        color = muted,
+                        fontSize = 14.sp,
+                        letterSpacing = 2.sp
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = if (overlayGranted) onStartBrowser else onGrantOverlay,
+                        modifier = Modifier.fillMaxWidth().height(58.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+                    ) {
+                        Text(
+                            if (overlayGranted) "▦  Launch Floating Mode" else "Grant Overlay Permission",
+                            fontSize = 18.sp
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(28.dp))
-            if (!overlayGranted) {
-                Text("Allow Display over other apps to use floating bubbles.")
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = onGrantOverlay,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Grant overlay permission")
-                }
-            } else {
-                Button(
-                    onClick = onStartBrowser,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Start floating browser")
-                }
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onOpenManager,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Browser Manager")
+            Text(
+                "Quick Actions",
+                color = Color.White,
+                fontSize = 23.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(Modifier.height(18.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    Triple("+", "New Tab", onStartBrowser),
+                    Triple("★", "Bookmarks", onOpenManager),
+                    Triple("◴", "History", onOpenManager)
+                ).forEach { item ->
+                    Card(
+                        modifier = Modifier.weight(1f).height(104.dp),
+                        onClick = item.third,
+                        colors = CardDefaults.cardColors(containerColor = card),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, stroke),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize().padding(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Text(item.first, color = Color.White, fontSize = 30.sp)
+                            Spacer(Modifier.height(6.dp))
+                            Text(item.second, color = Color.White, fontSize = 14.sp, maxLines = 1)
+                        }
+                    }
                 }
             }
         }
